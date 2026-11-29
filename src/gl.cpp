@@ -1,21 +1,19 @@
 #include "platform_gl.hpp"
 #include "gl.hpp"
 
+namespace {
+
 inline void* glGetProcAddressRaw(const char* name) {
     return bismuth::platform::getProcAddress(nullptr, name);
 }
 
-void loadGLFunctions() {
-#ifdef _WIN32
-    gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glGetProcAddressRaw));
-#else
-    gladLoadGLES2Loader(reinterpret_cast<GLADloadproc>(glGetProcAddressRaw));
-#endif
-}
+} // namespace
 
-void saveAndRestoreVAOExample() {
-    GLint storedVAO = 0;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &storedVAO);
-    glBindVertexArray(0);
-    glBindVertexArray(static_cast<GLuint>(storedVAO));
+void loadBismuthGL() {
+    glad_glDispatchCompute = reinterpret_cast<PFNGLDISPATCHCOMPUTEPROC>(
+        glGetProcAddressRaw("glDispatchCompute")
+    );
+    glad_glGetProgramResourceIndex = reinterpret_cast<PFNGLGETPROGRAMRESOURCEINDEXPROC>(
+        glGetProcAddressRaw("glGetProgramResourceIndex")
+    );
 }
