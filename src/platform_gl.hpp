@@ -15,6 +15,7 @@
 #else
     #include <dlfcn.h>
     #include <EGL/egl.h>
+    #include <GLES2/gl2.h>
 
     using PlatformLibHandle = void*;
     using PlatformGLContext = EGLContext;
@@ -112,6 +113,53 @@ inline PlatformGLDisplay currentGLDisplay() {
     return wglGetCurrentDC();
 #else
     return eglGetCurrentDisplay();
+#endif
+}
+
+// Hàm ES 3.0+ load động an toàn trên Android (không xung đột header với CCGL.h)
+inline void bindBufferBaseCompat(GLenum target, GLuint index, GLuint buffer) {
+#ifdef _WIN32
+    glBindBufferBase(target, index, buffer);
+#else
+    using PFN_glBindBufferBase = void (*)(GLenum, GLuint, GLuint);
+    static auto fn = reinterpret_cast<PFN_glBindBufferBase>(getProcAddress(nullptr, "glBindBufferBase"));
+    if (fn) fn(target, index, buffer);
+#endif
+}
+
+inline void bindBufferRangeCompat(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+#ifdef _WIN32
+    glBindBufferRange(target, index, buffer, offset, size);
+#else
+    using PFN_glBindBufferRange = void (*)(GLenum, GLuint, GLuint, GLintptr, GLsizeiptr);
+    static auto fn = reinterpret_cast<PFN_glBindBufferRange>(getProcAddress(nullptr, "glBindBufferRange"));
+    if (fn) fn(target, index, buffer, offset, size);
+#endif
+}
+
+inline void* mapBufferRangeCompat(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+#ifdef _WIN32
+    return glMapBufferRange(target, offset, length, access);
+#else
+    using PFN_glMapBufferRange = void* (*)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
+    static auto fn = reinterpret_cast<PFN_glMapBufferRange>(getProcAddress(nullptr, "glMapBufferRange"));
+    if (!fn) {
+        fn = reinterpret_cast<PFN_glMapBufferRange>(getProcAddress(nullptr, "glMapBufferRangeEXT"));
+    }
+    return fn ? fn(target, offset, length, access) : nullptr;
+#endif
+}
+
+inline GLboolean unmapBufferCompat(GLenum target) {
+#ifdef _WIN32
+    return glUnmapBuffer(target);
+#else
+    using PFN_glUnmapBuffer = GLboolean (*)(GLenum);
+    static auto fn = reinterpret_cast<PFN_glUnmapBuffer>(getProcAddress(nullptr, "glUnmapBuffer"));
+    if (!fn) {
+        fn = reinterpret_cast<PFN_glUnmapBuffer>(getProcAddress(nullptr, "glUnmapBufferOES"));
+    }
+    return fn ? fn(target) : GL_FALSE;
 #endif
 }
 
