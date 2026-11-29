@@ -5,11 +5,17 @@ ProcGlObjectLabel glObjectLabelProc = nullptr;
 
 namespace {
 
-PFNGLGENQUERIESEXTPROC_LOCAL gGenQueriesEXT = nullptr;
-PFNGLDELETEQUERIESEXTPROC_LOCAL gDeleteQueriesEXT = nullptr;
-PFNGLBEGINQUERYEXTPROC_LOCAL gBeginQueryEXT = nullptr;
-PFNGLENDQUERYEXTPROC_LOCAL gEndQueryEXT = nullptr;
-PFNGLGETQUERYOBJECTI64VEXTPROC_LOCAL gGetQueryObjecti64vEXT = nullptr;
+using FnGenQueries = void (*)(GLsizei n, GLuint* ids);
+using FnDeleteQueries = void (*)(GLsizei n, const GLuint* ids);
+using FnBeginQuery = void (*)(GLenum target, GLuint id);
+using FnEndQuery = void (*)(GLenum target);
+using FnGetQueryObjecti64v = void (*)(GLuint id, GLenum pname, int64_t* params);
+
+FnGenQueries gGenQueriesEXT = nullptr;
+FnDeleteQueries gDeleteQueriesEXT = nullptr;
+FnBeginQuery gBeginQueryEXT = nullptr;
+FnEndQuery gEndQueryEXT = nullptr;
+FnGetQueryObjecti64v gGetQueryObjecti64vEXT = nullptr;
 
 } // namespace
 
@@ -28,19 +34,19 @@ void initPlatformGLProcs() {
         );
     }
 
-    gGenQueriesEXT = reinterpret_cast<PFNGLGENQUERIESEXTPROC_LOCAL>(
+    gGenQueriesEXT = reinterpret_cast<FnGenQueries>(
         bismuth::platform::getProcAddress(nullptr, "glGenQueriesEXT")
     );
-    gDeleteQueriesEXT = reinterpret_cast<PFNGLDELETEQUERIESEXTPROC_LOCAL>(
+    gDeleteQueriesEXT = reinterpret_cast<FnDeleteQueries>(
         bismuth::platform::getProcAddress(nullptr, "glDeleteQueriesEXT")
     );
-    gBeginQueryEXT = reinterpret_cast<PFNGLBEGINQUERYEXTPROC_LOCAL>(
+    gBeginQueryEXT = reinterpret_cast<FnBeginQuery>(
         bismuth::platform::getProcAddress(nullptr, "glBeginQueryEXT")
     );
-    gEndQueryEXT = reinterpret_cast<PFNGLENDQUERYEXTPROC_LOCAL>(
+    gEndQueryEXT = reinterpret_cast<FnEndQuery>(
         bismuth::platform::getProcAddress(nullptr, "glEndQueryEXT")
     );
-    gGetQueryObjecti64vEXT = reinterpret_cast<PFNGLGETQUERYOBJECTI64VEXTPROC_LOCAL>(
+    gGetQueryObjecti64vEXT = reinterpret_cast<FnGetQueryObjecti64v>(
         bismuth::platform::getProcAddress(nullptr, "glGetQueryObjecti64vEXT")
     );
 #endif
@@ -59,7 +65,7 @@ void beginGPUTimerQuery(GLuint queryId) {
     glBeginQuery(GL_TIME_ELAPSED, queryId);
 #else
     if (gBeginQueryEXT) {
-        gBeginQueryEXT(GL_TIME_ELAPSED_EXT, queryId);
+        gBeginQueryEXT(GL_TIME_ELAPSED, queryId);
     }
 #endif
 }
@@ -69,7 +75,7 @@ void endGPUTimerQuery() {
     glEndQuery(GL_TIME_ELAPSED);
 #else
     if (gEndQueryEXT) {
-        gEndQueryEXT(GL_TIME_ELAPSED_EXT);
+        gEndQueryEXT(GL_TIME_ELAPSED);
     }
 #endif
 }
