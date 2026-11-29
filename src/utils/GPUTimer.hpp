@@ -1,39 +1,55 @@
 #pragma once
 
-#include <common.hpp>
-#include <profiler.hpp>
+#include "../platform_gl.hpp"
+#include <cstdint>
 
 class GPUTimer {
 public:
-    inline GPUTimer(const char* name)
-        : name(name)
-    {
+    GLuint queryObject = 0;
+    int64_t time = 0;
+    bool active = false;
+
+    GPUTimer() {
+#ifdef _WIN32
         glGenQueries(1, &queryObject);
-        profiler::addTimer(this);
+#endif
     }
 
-    inline ~GPUTimer() {
-        glDeleteQueries(1, &queryObject);
-        profiler::removeTimer(this);
+    ~GPUTimer() {
+#ifdef _WIN32
+        if (queryObject != 0) {
+            glDeleteQueries(1, &queryObject);
+            queryObject = 0;
+        }
+#endif
     }
 
-    inline void start() {
-        if (profiler::isTakingGPUTime)
+    void begin() {
+#ifdef _WIN32
+        if (queryObject != 0) {
             glBeginQuery(GL_TIME_ELAPSED, queryObject);
+            active = true;
+        }
+#else
+        active = false;
+#endif
     }
 
-    inline void stop() {
-        if (profiler::isTakingGPUTime) {
+    void end() {
+#ifdef _WIN32
+        if (active && queryObject != 0) {
             glEndQuery(GL_TIME_ELAPSED);
+            active = false;
+        }
+#endif
+    }
+
+    int64_t getElapsedNanoseconds() {
+#ifdef _WIN32
+        if (queryObject != 0) {
             glGetQueryObjecti64v(queryObject, GL_QUERY_RESULT, &time);
         }
+#endif
+        return time;
     }
-
-    inline const char* getName() const { return name; }
-    inline i64 getTime() const { return time; }
-
-private:
-    i64 time;
-    const char* name;
-    u32 queryObject;
 };
