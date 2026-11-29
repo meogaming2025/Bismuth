@@ -67,6 +67,10 @@ public:
         glBindBuffer(target, id);
     }
 
+    void bind(GLenum customTarget) const {
+        glBindBuffer(customTarget, id);
+    }
+
     void unbind() const {
         glBindBuffer(target, 0);
     }
@@ -77,6 +81,14 @@ public:
 
     void bindBase(GLuint binding) const {
         glBindBufferBase(target, binding, id);
+    }
+
+    void bindAsStorageBuffer(GLuint binding) const {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, id);
+    }
+
+    void bindAsUniformBuffer(GLuint binding) const {
+        glBindBufferBase(GL_UNIFORM_BUFFER, binding, id);
     }
 
     void bindRange(GLuint binding, GLintptr offset, GLsizeiptr rangeSize, GLenum indexedTarget) const {
@@ -97,7 +109,11 @@ public:
     void* mapRange(GLintptr offset, GLsizeiptr length, GLbitfield access) const {
         if (id == 0 || length <= 0) return nullptr;
         glBindBuffer(target, id);
+#ifdef _WIN32
         return glMapBufferRange(target, offset, length, access);
+#else
+        return glMapBufferRange(target, offset, length, access);
+#endif
     }
 
     void* map(GLenum mode) const {
