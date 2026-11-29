@@ -1,101 +1,126 @@
 #pragma once
 
-#include <common.hpp>
-#include "Shader.hpp"
+#include "../platform_gl.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
 
 class Buffer {
 public:
-    ~Buffer();
+    GLuint id = 0;
+    GLenum target = GL_SHADER_STORAGE_BUFFER;
+    std::size_t size = 0;
+    std::string name;
 
-    inline usize getSize() const { return size; }
-    inline u32 getId() const { return id; }
+    Buffer() = default;
 
-    void read(void* data, usize size, usize offset = 0);
-
-    void write(void* data, usize size, usize offset = 0);
-
-    template <typename T>
-    void write(std::span<T> span) {
-        write(span.data(), span.size_bytes());
+    Buffer(std::string bufferName, std::size_t byteSize, GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER, GLenum usage = GL_DYNAMIC_COPY)
+        : target(bufferTarget), size(byteSize), name(std::move(bufferName)) {
+        glGenBuffers(1, &id);
+        glBindBuffer(target, id);
+        if (size > 0) {
+            glBufferData(target, static_cast<GLsizeiptr>(size), nullptr, usage);
+        }
+        glBindBuffer(target, 0);
     }
 
-    template <typename T>
-    void write(const std::vector<T>& vector) {
-        write(std::span<T>(vector));
+    ~Buffer() {
+        destroy();
     }
 
-    inline void bindAs(GLenum binding) {
-        glBindBuffer(binding, id);
+    Buffer(const Buffer&) = delete;
+    Buffer& operator=(const Buffer&) = delete;
+
+    Buffer(Buffer&& other) noexcept
+        : id(other.id), target(other.target), size(other.size), name(std::move(other.name)) {
+        other.id = 0;
+        other.size = 0;
     }
 
-    inline void bindAsUniformBuffer(u32 binding) {
-        glBindBufferBase(GL_UNIFORM_BUFFER, binding, id);
+    Buffer& operator=(Buffer&& other) noexcept {
+        if (this != &other) {
+            destroy();
+            id = other.id;
+            target = other.target;
+            size = other.size;
+            name = std::move(other.name);
+            other.id = 0;
+            other.size = 0;
+        }
+        return *this;
     }
 
-    inline void bindAsStorageBuffer(u32 binding) {
-        // geode::log::info("SHADER STORAGE BUFFER, {}, {}", binding, byteSizeToString(size));
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, id);
+    static Buffer create(const std::string& bufferName, std::size_t byteSize, GLenum usage = GL_DYNAMIC_COPY, GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER) {
+        return Buffer(bufferName, byteSize, bufferTarget, usage);
     }
 
-    inline void bindAsStorageBuffer(u32 binding, u32 offset, u32 size) {
-        glBindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, id, offset, size);
+    void destroy() {
+        if (id != 0) {
+            glDeleteBuffers(1, &id);
+            id = 0;
+        }
+        size = 0;
     }
 
-    void* map(i32 type);
-
-    inline void* mapWriteOnly() {
-        return map(GL_WRITE_ONLY);
+    void bind() const {
+        glBindBuffer(target, id);
     }
 
-    inline void* mapReadWrite() {
+    void unbind() const {
+        glBindBuffer(target, 0);
+    }
+
+    void bindBase(GLuint binding, GLenum indexedTarget) const {
+        glBindBufferBase(indexedTarget, binding, id);
+    }
+
+    void bindBase(GLuint binding) const {
+        glBindBufferBase(target, binding, id);
+    }
+
+    void bindRange(GLuint binding, GLintptr offset, GLsizeiptr rangeSize, GLenum indexedTarget) const {
+        glBindBufferRange(indexedTarget, binding, id, offset, rangeSize);
+    }
+
+    void bindRange(GLuint binding, GLintptr offset, GLsizeiptr rangeSize) const {
+        glBindBufferRange(target, binding, id, offset, rangeSize);
+    }
+
+    void upload(const void* data, std::size_t byteSize, GLintptr offset = 0) const {
+        if (!data || byteSize == 0 || id == 0) return;
+        glBindBuffer(target, id);
+        glBufferSubData(target, offset, static_cast<GLsizeiptr>(byteSize), data);
+        glBindBuffer(target, 0);
+    }
+
+    void* mapRange(GLintptr offset, GLsizeiptr length, GLbitfield access) const {
+        if (id == 0 || length <= 0) return nullptr;
+        glBindBuffer(target, id);
+        return glMapBufferRange(target, offset, length, access);
+    }
+
+    void* map(GLenum mode) const {
+        if (id == 0 || size == 0) return nullptr;
+        GLbitfield access = 0;
+        if (mode == GL_READ_ONLY) {
+            access = GL_MAP_READ_BIT;
+        } else if (mode == GL_WRITE_ONLY) {
+            access = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT;
+        } else {
+            access = GL_MAP_READ_BIT | GL_MAP_WRITE_BIT;
+        }
+        return mapRange(0, static_cast<GLsizeiptr>(size), access);
+    }
+
+    void* map() const {
         return map(GL_READ_WRITE);
     }
 
-    void unmap();
-
-    void flush(usize offset, usize size);
-
-public:
-    static UPtr<Buffer> create(const char* name, usize size, GLenum usage);
-
-    /*
-        Buffer to be written to once by the CPU
-        and used by the GPU
-    */
-    inline static UPtr<Buffer> createStaticDraw(const char* name, void* data, usize size) {
-        auto ret = create(name, size, GL_STATIC_DRAW);
-        if (data)
-            ret->write(data, size);
-        return ret;
+    void unmap() const {
+        if (id == 0) return;
+        glBindBuffer(target, id);
+        glUnmapBuffer(target);
+        glBindBuffer(target, 0);
     }
-
-    /*
-        Buffer to be written to many times repeatedly by the CPU
-        and used by the GPU
-    */
-    inline static UPtr<Buffer> createDynamicDraw(const char* name, usize size) {
-        return create(name, size, GL_DYNAMIC_DRAW);
-    }
-
-    /*
-        Buffer to be written to many times repeatedly by the GPU
-        and used by the CPU
-    */
-    inline static UPtr<Buffer> createDynamicCopy(const char* name, usize size) {
-        return create(name, size, GL_DYNAMIC_COPY);
-    }
-
-    /*
-        Buffer to be written to and read from by the GPU exclusively
-    */
-    static UPtr<Buffer> createGPUExclusive(const char* name, usize size) {
-        return create(name, size, GL_DYNAMIC_DRAW); // GL_DYNAMIC_DRAW for now
-    }
-
-private:
-    const char* name;
-    usize size = 0;
-    u32 id = 0;
-    bool shouldMap = true;
-    u8* mappedData = nullptr;
 };
