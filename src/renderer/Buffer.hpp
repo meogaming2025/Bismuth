@@ -76,27 +76,27 @@ public:
     }
 
     void bindBase(GLuint binding, GLenum indexedTarget) const {
-        glBindBufferBase(indexedTarget, binding, id);
+        bismuth::platform::bindBufferBaseCompat(indexedTarget, binding, id);
     }
 
     void bindBase(GLuint binding) const {
-        glBindBufferBase(target, binding, id);
+        bismuth::platform::bindBufferBaseCompat(target, binding, id);
     }
 
     void bindAsStorageBuffer(GLuint binding) const {
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, id);
+        bismuth::platform::bindBufferBaseCompat(GL_SHADER_STORAGE_BUFFER, binding, id);
     }
 
     void bindAsUniformBuffer(GLuint binding) const {
-        glBindBufferBase(GL_UNIFORM_BUFFER, binding, id);
+        bismuth::platform::bindBufferBaseCompat(GL_UNIFORM_BUFFER, binding, id);
     }
 
     void bindRange(GLuint binding, GLintptr offset, GLsizeiptr rangeSize, GLenum indexedTarget) const {
-        glBindBufferRange(indexedTarget, binding, id, offset, rangeSize);
+        bismuth::platform::bindBufferRangeCompat(indexedTarget, binding, id, offset, rangeSize);
     }
 
     void bindRange(GLuint binding, GLintptr offset, GLsizeiptr rangeSize) const {
-        glBindBufferRange(target, binding, id, offset, rangeSize);
+        bismuth::platform::bindBufferRangeCompat(target, binding, id, offset, rangeSize);
     }
 
     void upload(const void* data, std::size_t byteSize, GLintptr offset = 0) const {
@@ -109,11 +109,7 @@ public:
     void* mapRange(GLintptr offset, GLsizeiptr length, GLbitfield access) const {
         if (id == 0 || length <= 0) return nullptr;
         glBindBuffer(target, id);
-#ifdef _WIN32
-        return glMapBufferRange(target, offset, length, access);
-#else
-        return glMapBufferRange(target, offset, length, access);
-#endif
+        return bismuth::platform::mapBufferRangeCompat(target, offset, length, access);
     }
 
     void* map(GLenum mode) const {
@@ -136,7 +132,7 @@ public:
     void unmap() const {
         if (id == 0) return;
         glBindBuffer(target, id);
-        glUnmapBuffer(target);
+        bismuth::platform::unmapBufferCompat(target);
         glBindBuffer(target, 0);
     }
 };
