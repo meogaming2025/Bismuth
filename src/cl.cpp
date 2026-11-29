@@ -1,184 +1,176 @@
-#include "cl.hpp"
+#include "platform_gl.hpp"
+#include <array>
+#include <cstdio>
 
-using namespace geode::prelude;
+#if defined(__has_include)
+    #if __has_include(<CL/cl.h>)
+        #include <CL/cl.h>
+        #include <CL/cl_gl.h>
+        #define BISMUTH_HAS_CL_HEADERS 1
+    #else
+        #define BISMUTH_HAS_CL_HEADERS 0
+    #endif
+#else
+    #define BISMUTH_HAS_CL_HEADERS 0
+#endif
 
-#define CL_NO_CORE_PROTOTYPES
-#define CL_TARGET_OPENCL_VERSION 310
-#include <CL/cl_icd.h>
+namespace {
 
-static HMODULE openclDll = NULL;
+PlatformLibHandle gOpenCLLib = nullptr;
+bool gOpenCLAvailable = false;
 
-static clGetPlatformIDs_t* clGetPlatformIDs = nullptr;
-static clGetExtensionFunctionAddressForPlatform_t* clGetExtensionFunctionAddressForPlatform = nullptr;
-static clGetPlatformInfo_t* clGetPlatformInfo = nullptr;
-static clGetDeviceIDs_t* clGetDeviceIDs = nullptr;
-static clGetDeviceInfo_t* clGetDeviceInfo = nullptr;
+#if BISMUTH_HAS_CL_HEADERS
+cl_context gCLContext = nullptr;
+cl_device_id gCLDevice = nullptr;
+cl_command_queue gCLQueue = nullptr;
+#endif
 
-bool fetchOpenCLPlatformIds() {
-    if (!openclDll)
-        openclDll = LoadLibraryA("OpenCL.dll");
+} // namespace
 
-    if (!openclDll)
-        return false;
-
-    clGetPlatformIDs = (clGetPlatformIDs_t*)GetProcAddress(openclDll, "clGetPlatformIDs");
-    clGetExtensionFunctionAddressForPlatform = (clGetExtensionFunctionAddressForPlatform_t*)GetProcAddress(openclDll, "clGetExtensionFunctionAddressForPlatform");
-    clGetPlatformInfo = (clGetPlatformInfo_t*)GetProcAddress(openclDll, "clGetPlatformInfo");
-    clGetDeviceIDs = (clGetDeviceIDs_t*)GetProcAddress(openclDll, "clGetDeviceIDs");
-    clGetDeviceInfo = (clGetDeviceInfo_t*)GetProcAddress(openclDll, "clGetDeviceInfo");
-
-    return clGetPlatformIDs && clGetExtensionFunctionAddressForPlatform && clGetPlatformInfo && clGetDeviceIDs && clGetDeviceInfo;
-}
-
-static clGetGLContextInfoKHR_t* my_clGetGLContextInfoKHR = nullptr;
-
-static bool gpuCoreCountFetched = false;
-static bool fetchFailed = false;
-static isize gpuCoreCount = -1;
-
-static std::string getPlatformName(cl_platform_id id) {
-    size_t count;
-    cl_int err = clGetPlatformInfo(id, CL_PLATFORM_NAME, 0, NULL, &count);
-    if (err != CL_SUCCESS)
-        return "<invalid>";
-
-    std::string name;
-    name.resize(count, ' ');
-    err = clGetPlatformInfo(id, CL_PLATFORM_NAME, count, name.data(), NULL);
-    if (err != CL_SUCCESS)
-        return "<invalid>";
-
-    return name;
-}
-
-static std::string getDeviceName(cl_device_id id) {
-    size_t count;
-    cl_int err = clGetDeviceInfo(id, CL_DEVICE_NAME, 0, NULL, &count);
-    if (err != CL_SUCCESS)
-        return "<invalid>";
-
-    std::string name;
-    name.resize(count, ' ');
-    err = clGetDeviceInfo(id, CL_DEVICE_NAME, count, name.data(), NULL);
-    if (err != CL_SUCCESS)
-        return "<invalid>";
-
-    return name;
-}
-
-usize getNVidiaCudaCoresPerSM(cl_uint major, cl_uint minor) {
-    switch (major) {
-        case 2: return (minor == 1) ? 48 : 32;
-        case 3: return 192;
-        case 5: return 128;
-        case 6: return (minor == 1 || minor == 2) ? 128 : 64;
-        case 7: return 64;
-        case 8: return (minor == 6 || minor == 9) ? 128 : 64;
-        case 9: return 128;
-        default: return 128;
-    }
-}
-
-bool fetchGPUCoreCountRaw(cl_device_id deviceID) {
-    cl_uint coreCount;
-    cl_int err = clGetDeviceInfo(
-        deviceID, 
-        CL_DEVICE_MAX_COMPUTE_UNITS, 
-        sizeof(coreCount), 
-        &coreCount, 
-        NULL
-    );
-
-    if (err != CL_SUCCESS)
-        return false;
-
-    log::info("CL_DEVICE_MAX_COMPUTE_UNITS: {}", coreCount);
-    
-    cl_uint nvMajor, nvMinor;
-    cl_int err1 = clGetDeviceInfo(deviceID, CL_DEVICE_COMPUTE_CAPABILITY_MAJOR_NV, sizeof(cl_uint), &nvMajor, NULL);
-    cl_int err2 = clGetDeviceInfo(deviceID, CL_DEVICE_COMPUTE_CAPABILITY_MINOR_NV, sizeof(cl_uint), &nvMinor, NULL);
-
-    if (err1 == CL_SUCCESS && err2 == CL_SUCCESS) {
-        usize cudaCoresPerSM = getNVidiaCudaCoresPerSM(nvMajor, nvMinor);
-        log::info("NVidia GPU detected, CUDA core count: {} * {} = {}", coreCount, cudaCoresPerSM, coreCount * cudaCoresPerSM);
-        coreCount *= cudaCoresPerSM;
+bool initOpenCL() {
+    if (gOpenCLAvailable) {
+        return true;
     }
 
-    if (isIntelGPU())
-        coreCount *= 2; // TODO: Check if this is a stupid thing to do
+#ifdef _WIN32
+    static constexpr std::array<const char*, 2> kLibs = {
+        "OpenCL.dll",
+        nullptr
+    };
+#else
+    static constexpr std::array<const char*, 6> kLibs = {
+        "libOpenCL.so",
+        "/system/vendor/lib64/libOpenCL.so",
+        "/vendor/lib64/libOpenCL.so",
+        "/system/lib64/libOpenCL.so",
+        "/system/vendor/lib64/egl/libGLES_mali.so",
+        "/system/vendor/lib64/libOpenCL_adreno.so"
+    };
+#endif
 
-    log::info("Detected core count: {}", coreCount);
-
-    gpuCoreCount = coreCount;
-    return true;
-}
-
-bool fetchGPUCoreCount() {
-    if (!fetchOpenCLPlatformIds()) {
-        fetchFailed = true;
-        log::warn("Failed to fetch core count: Could not load OpenCL");
+    gOpenCLLib = bismuth::platform::openDynamicLib(kLibs.data(), kLibs.size());
+    if (!gOpenCLLib) {
+        gOpenCLAvailable = false;
         return false;
     }
 
-    cl_uint platformCount;
-    clGetPlatformIDs(0, NULL, &platformCount);
+#if BISMUTH_HAS_CL_HEADERS
+    using PFN_clGetPlatformIDs = cl_int (*)(cl_uint, cl_platform_id*, cl_uint*);
+    using PFN_clGetDeviceIDs = cl_int (*)(cl_platform_id, cl_device_type, cl_uint, cl_device_id*, cl_uint*);
+    using PFN_clCreateContext = cl_context (*)(const cl_context_properties*, cl_uint, const cl_device_id*, void (CL_CALLBACK*)(const char*, const void*, size_t, void*), void*, cl_int*);
+    using PFN_clCreateCommandQueue = cl_command_queue (*)(cl_context, cl_device_id, cl_command_queue_properties, cl_int*);
 
-    std::vector<cl_platform_id> platformIDs;
-    platformIDs.resize(platformCount);
-    clGetPlatformIDs(platformCount, platformIDs.data(), NULL);
+    auto fnGetPlatformIDs = reinterpret_cast<PFN_clGetPlatformIDs>(bismuth::platform::getProcAddress(gOpenCLLib, "clGetPlatformIDs"));
+    auto fnGetDeviceIDs = reinterpret_cast<PFN_clGetDeviceIDs>(bismuth::platform::getProcAddress(gOpenCLLib, "clGetDeviceIDs"));
+    auto fnCreateContext = reinterpret_cast<PFN_clCreateContext>(bismuth::platform::getProcAddress(gOpenCLLib, "clCreateContext"));
+    auto fnCreateQueue = reinterpret_cast<PFN_clCreateCommandQueue>(bismuth::platform::getProcAddress(gOpenCLLib, "clCreateCommandQueue"));
 
-    for (auto platformID : platformIDs) {
-        std::string name = getPlatformName(platformID);
+    if (!fnGetPlatformIDs || !fnGetDeviceIDs || !fnCreateContext || !fnCreateQueue) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        gOpenCLAvailable = false;
+        return false;
+    }
 
-        my_clGetGLContextInfoKHR = (clGetGLContextInfoKHR_t*)clGetExtensionFunctionAddressForPlatform(platformID, "clGetGLContextInfoKHR");
-        
-        if (!my_clGetGLContextInfoKHR) {
-            log::warn("Failed to fetch 'clGetGLContextInfoKHR' from platform {}", name);
-            continue;
-        }
+    cl_uint numPlatforms = 0;
+    if (fnGetPlatformIDs(0, nullptr, &numPlatforms) != CL_SUCCESS || numPlatforms == 0) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        return false;
+    }
 
-        cl_context_properties props[] = {
-            CL_GL_CONTEXT_KHR,   (cl_context_properties) wglGetCurrentContext(),
-            CL_WGL_HDC_KHR,      (cl_context_properties) wglGetCurrentDC(),
-            CL_CONTEXT_PLATFORM, (cl_context_properties) platformID,
+    cl_platform_id platform = nullptr;
+    if (fnGetPlatformIDs(1, &platform, nullptr) != CL_SUCCESS || !platform) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        return false;
+    }
+
+    if (fnGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &gCLDevice, nullptr) != CL_SUCCESS || !gCLDevice) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        return false;
+    }
+
+    auto glCtx = bismuth::platform::currentGLContext();
+    auto glDisp = bismuth::platform::currentGLDisplay();
+
+    cl_int err = CL_SUCCESS;
+    if (glCtx && glDisp) {
+#ifdef _WIN32
+        const cl_context_properties props[] = {
+            CL_GL_CONTEXT_KHR, reinterpret_cast<cl_context_properties>(glCtx),
+            CL_WGL_HDC_KHR, reinterpret_cast<cl_context_properties>(glDisp),
+            CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(platform),
             0
         };
-
-        cl_device_id deviceID;
-        size_t size;
-        cl_int ret = my_clGetGLContextInfoKHR(props, CL_CURRENT_DEVICE_FOR_GL_CONTEXT_KHR, sizeof(cl_device_id), &deviceID, &size);
-
-        if (ret != CL_SUCCESS || size == 0 || deviceID == NULL)
-            continue;
-
-        log::info("OpenCL device found for current OpenGL context: {}", getDeviceName(deviceID));
-
-        if (fetchGPUCoreCountRaw(deviceID)) {
-            gpuCoreCountFetched = true;
-            return true;
-        }
+#else
+        const cl_context_properties props[] = {
+            CL_GL_CONTEXT_KHR, reinterpret_cast<cl_context_properties>(glCtx),
+            CL_EGL_DISPLAY_KHR, reinterpret_cast<cl_context_properties>(glDisp),
+            CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(platform),
+            0
+        };
+#endif
+        gCLContext = fnCreateContext(props, 1, &gCLDevice, nullptr, nullptr, &err);
     }
 
+    if (!gCLContext || err != CL_SUCCESS) {
+        const cl_context_properties fallbackProps[] = {
+            CL_CONTEXT_PLATFORM, reinterpret_cast<cl_context_properties>(platform),
+            0
+        };
+        gCLContext = fnCreateContext(fallbackProps, 1, &gCLDevice, nullptr, nullptr, &err);
+    }
+
+    if (!gCLContext || err != CL_SUCCESS) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        return false;
+    }
+
+    gCLQueue = fnCreateQueue(gCLContext, gCLDevice, 0, &err);
+    if (!gCLQueue || err != CL_SUCCESS) {
+        gCLContext = nullptr;
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+        return false;
+    }
+
+    gOpenCLAvailable = true;
+    return true;
+#else
+    gOpenCLAvailable = false;
     return false;
+#endif
 }
 
-isize getGPUCoreCount() {
-    int setting = Mod::get()->getSettingValue<int>("gpu_core_count");
-    if (setting != 0)
-        return setting;
-
-    if (isAMDGPU())
-        return -1;
-
-    if (fetchFailed)
-        return -1;
-
-    if (!gpuCoreCountFetched)
-        fetchFailed = !fetchGPUCoreCount();
-
-    return gpuCoreCount;
+bool isOpenCLAvailable() {
+    return gOpenCLAvailable;
 }
 
-$on_mod(Loaded) {
-    getGPUCoreCount();
+void shutdownOpenCL() {
+#if BISMUTH_HAS_CL_HEADERS
+    if (gCLQueue) {
+        using PFN_clReleaseCommandQueue = cl_int (*)(cl_command_queue);
+        if (auto fn = reinterpret_cast<PFN_clReleaseCommandQueue>(bismuth::platform::getProcAddress(gOpenCLLib, "clReleaseCommandQueue"))) {
+            fn(gCLQueue);
+        }
+        gCLQueue = nullptr;
+    }
+    if (gCLContext) {
+        using PFN_clReleaseContext = cl_int (*)(cl_context);
+        if (auto fn = reinterpret_cast<PFN_clReleaseContext>(bismuth::platform::getProcAddress(gOpenCLLib, "clReleaseContext"))) {
+            fn(gCLContext);
+        }
+        gCLContext = nullptr;
+    }
+    gCLDevice = nullptr;
+#endif
+
+    if (gOpenCLLib) {
+        bismuth::platform::closeDynamicLib(gOpenCLLib);
+        gOpenCLLib = nullptr;
+    }
+    gOpenCLAvailable = false;
 }
