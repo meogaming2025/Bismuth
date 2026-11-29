@@ -1,110 +1,75 @@
-#include "common.hpp"
-#include "Geode/cocos/CCDirector.h"
-#include "renderer/Buffer.hpp"
+#include "platform_gl.hpp"
 
-using namespace geode::prelude;
-
-std::chrono::steady_clock::time_point modStartTime;
-
-$on_mod(Loaded) {
-    modStartTime = std::chrono::high_resolution_clock::now();
-}
-
-std::string byteSizeToString(usize size) {
-    std::string unit = "B";
-    double dsize = size;
-    if (dsize > 1024.0) { dsize /= 1024.0; unit = "KiB"; }
-    if (dsize > 1024.0) { dsize /= 1024.0; unit = "MiB"; }
-    if (dsize > 1024.0) { dsize /= 1024.0; unit = "GiB"; }
-    return fmt::format("{:.3f}{}", dsize, unit);
-}
-
-bool isOpenGLAtLeastVersion(u32 major, u32 minor) {
-    std::string version = (const char*)glGetString(GL_VERSION);
-    if (version.starts_with("OpenGL ES"))
-        return false;
-
-    auto rawVersion = version.substr(0, version.find_first_of(' '));
-
-    usize periodCount = 0;
-    for (auto ch : rawVersion)
-        if (ch == '.') periodCount++;
-
-    if (periodCount < 2)
-        rawVersion += ".0";
-
-    auto ver = VersionInfo::parse(rawVersion);
-    if (!ver)
-        return false;
-
-    return VersionInfo(major, minor, 0) <= ver.unwrap();
-}
-
-using ProcGlObjectLabel = void(*)(GLenum, GLuint, GLsizei, const char*);
-
+using ProcGlObjectLabel = void (*)(GLenum identifier, GLuint name, GLsizei length, const GLchar* label);
 ProcGlObjectLabel glObjectLabelProc = nullptr;
 
-void glObjectLabel(GLenum id, GLuint name, GLsizei length, const char* label) {
-    #ifdef GEODE_WINDOWS
-    if (!glObjectLabelProc)
-        glObjectLabelProc = (ProcGlObjectLabel)wglGetProcAddress("glObjectLabel");
-    if (glObjectLabelProc)
-        glObjectLabelProc(id, name, length, label);
-    #endif
-}
+namespace {
 
-static float fullscreenQuad[] = {
-    -1.0, -1.0,
-    -1.0,  1.0,
-     1.0,  1.0,
-    -1.0, -1.0,
-     1.0,  1.0,
-     1.0, -1.0
-};
+PFNGLGENQUERIESEXTPROC_LOCAL gGenQueriesEXT = nullptr;
+PFNGLDELETEQUERIESEXTPROC_LOCAL gDeleteQueriesEXT = nullptr;
+PFNGLBEGINQUERYEXTPROC_LOCAL gBeginQueryEXT = nullptr;
+PFNGLENDQUERYEXTPROC_LOCAL gEndQueryEXT = nullptr;
+PFNGLGETQUERYOBJECTI64VEXTPROC_LOCAL gGetQueryObjecti64vEXT = nullptr;
 
-u32 fullscreenQuadVAO = 0;
-UPtr<Buffer> fullscreenQuadVBO = nullptr;
+} // namespace
 
-void drawFullscreenQuad() {
-    if (!fullscreenQuadVAO) {
-        if (!fullscreenQuadVBO)
-            fullscreenQuadVBO = Buffer::createStaticDraw("Fullscreen quad buffer", fullscreenQuad, sizeof(fullscreenQuad));
-
-        glGenVertexArrays(1, &fullscreenQuadVAO);
-        glBindVertexArray(fullscreenQuadVAO);
-        fullscreenQuadVBO->bindAs(GL_ARRAY_BUFFER);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 2, (void*)0);
-        glEnableVertexAttribArray(0);
+void initPlatformGLProcs() {
+#ifdef _WIN32
+    glObjectLabelProc = reinterpret_cast<ProcGlObjectLabel>(
+        bismuth::platform::getProcAddress(nullptr, "glObjectLabel")
+    );
+#else
+    glObjectLabelProc = reinterpret_cast<ProcGlObjectLabel>(
+        bismuth::platform::getProcAddress(nullptr, "glObjectLabelKHR")
+    );
+    if (!glObjectLabelProc) {
+        glObjectLabelProc = reinterpret_cast<ProcGlObjectLabel>(
+            bismuth::platform::getProcAddress(nullptr, "glObjectLabel")
+        );
     }
 
-    glBindVertexArray(fullscreenQuadVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gGenQueriesEXT = reinterpret_cast<PFNGLGENQUERIESEXTPROC_LOCAL>(
+        bismuth::platform::getProcAddress(nullptr, "glGenQueriesEXT")
+    );
+    gDeleteQueriesEXT = reinterpret_cast<PFNGLDELETEQUERIESEXTPROC_LOCAL>(
+        bismuth::platform::getProcAddress(nullptr, "glDeleteQueriesEXT")
+    );
+    gBeginQueryEXT = reinterpret_cast<PFNGLBEGINQUERYEXTPROC_LOCAL>(
+        bismuth::platform::getProcAddress(nullptr, "glBeginQueryEXT")
+    );
+    gEndQueryEXT = reinterpret_cast<PFNGLENDQUERYEXTPROC_LOCAL>(
+        bismuth::platform::getProcAddress(nullptr, "glEndQueryEXT")
+    );
+    gGetQueryObjecti64vEXT = reinterpret_cast<PFNGLGETQUERYOBJECTI64VEXTPROC_LOCAL>(
+        bismuth::platform::getProcAddress(nullptr, "glGetQueryObjecti64vEXT")
+    );
+#endif
 }
 
-#include <Geode/modify/CCDirector.hpp>
-class $modify(CommonCCDirector, CCDirector) {
-    void purgeDirector() {
-        if (fullscreenQuadVAO)
-            glDeleteVertexArrays(1, &fullscreenQuadVAO);
-        
-        fullscreenQuadVAO = 0;
-        fullscreenQuadVBO = nullptr;
+bool hasGPUTimerExtension() {
+#ifdef _WIN32
+    return true;
+#else
+    return gGenQueriesEXT && gDeleteQueriesEXT && gBeginQueryEXT && gEndQueryEXT && gGetQueryObjecti64vEXT;
+#endif
+}
 
-        CCDirector::purgeDirector();
+void beginGPUTimerQuery(GLuint queryId) {
+#ifdef _WIN32
+    glBeginQuery(GL_TIME_ELAPSED, queryId);
+#else
+    if (gBeginQueryEXT) {
+        gBeginQueryEXT(GL_TIME_ELAPSED_EXT, queryId);
     }
-};
+#endif
+}
 
-std::optional<std::string> readResourceFile(const asp::fs::Path& path) {
-    std::ifstream t((Mod::get()->getResourcesDir() / path).string());
-    if (!t.is_open())
-        return std::nullopt;
-
-    t.seekg(0, std::ios::end);
-    size_t size = t.tellg();
-    std::string buffer(size, ' ');
-    t.seekg(0);
-    t.read(buffer.data(), size);
-    t.close();
-
-    return buffer;
+void endGPUTimerQuery() {
+#ifdef _WIN32
+    glEndQuery(GL_TIME_ELAPSED);
+#else
+    if (gEndQueryEXT) {
+        gEndQueryEXT(GL_TIME_ELAPSED_EXT);
+    }
+#endif
 }
