@@ -3,7 +3,34 @@
 #include "../platform_gl.hpp"
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
+
+namespace bismuth::platform {
+
+inline void getQueryObjecti64vCompat(GLuint id, GLenum pname, int64_t* params) {
+    if (!params) return;
+#ifdef _WIN32
+    glGetQueryObjecti64v(id, pname, params);
+#else
+    using PFN_glGetQueryObjecti64vEXT = void (*)(GLuint id, GLenum pname, int64_t* params);
+    static auto fn = reinterpret_cast<PFN_glGetQueryObjecti64vEXT>(
+        getProcAddress(nullptr, "glGetQueryObjecti64vEXT")
+    );
+    if (!fn) {
+        fn = reinterpret_cast<PFN_glGetQueryObjecti64vEXT>(
+            getProcAddress(nullptr, "glGetQueryObjecti64v")
+        );
+    }
+    if (fn) {
+        fn(id, pname, params);
+    } else {
+        *params = 0;
+    }
+#endif
+}
+
+} // namespace bismuth::platform
 
 class GPUTimer {
 public:
@@ -60,6 +87,14 @@ public:
         return *this;
     }
 
+    std::string_view getName() const noexcept {
+        return name;
+    }
+
+    int64_t getTime() const noexcept {
+        return time;
+    }
+
     void begin() {
 #ifdef _WIN32
         if (queryObject != 0) {
@@ -84,6 +119,10 @@ public:
 #ifdef _WIN32
         if (queryObject != 0) {
             glGetQueryObjecti64v(queryObject, GL_QUERY_RESULT, &time);
+        }
+#else
+        if (queryObject != 0) {
+            bismuth::platform::getQueryObjecti64vCompat(queryObject, GL_QUERY_RESULT, &time);
         }
 #endif
         return time;
