@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Buffer.hpp"
+#include <memory>
+#include <string>
 
 template <typename T>
 struct RefLikePtr {
@@ -27,7 +29,7 @@ struct RefLikePtr {
         constexpr static const char* __name = #Name_; \
         constexpr static u32 __bindingIds[] = {Vars_(, __SAO_VARS_AS_ARRAY_ENTRY)}; \
         constexpr static const char* __varNames[] = {Vars_(, __SAO_VARS_AS_NAME_ENTRY)}; \
-        using Buffer = SAOBuffer<Name_ Vars_(, __SAO_VARS_AS_TEMPLATE_ARGS)>; \
+        using Buffer = SAOBuffer<Name_ Vars_(, __SAO_VARS_TEMPLATE_ARGS)>; \
         union { \
             u8* __variables[0 Vars_(, __SAO_VARS_COUNT)]; \
             struct { \
@@ -91,28 +93,11 @@ public:
     }
 
 private:
-    /*
-    template <typename Var_>
-    usize addVariable(usize index) {
-
-        variableOffsets[index] = offset;
-        return offset + sizeof(Var_) * entryCount;
-    }
-
-    template <typename Var_, typename ...OtherVars_>
-    usize addVariables(usize index, usize offset) {
-        offset = addVariable<Var_>(index, offset);
-        if constexpr (sizeof...(OtherVars_))
-            offset = addVariables<OtherVars_...>(index + 1, offset);
-        return offset;
-    }
-    */
-
     template <typename Var_, typename ...OtherVars_>
     bool createBuffersRecursive(usize index, bool shouldMap) {
         usize size = sizeof(Var_) * entryCount;
         std::string name = std::string(Entry_::__name) + "_" + Entry_::__varNames[index];
-        buffers[index] = Buffer::create(name.c_str(), size, usage);
+        buffers[index] = std::make_unique<Buffer>(Buffer::create(name.c_str(), size, usage));
         if (!buffers[index])
             return false;
 
