@@ -1,4 +1,7 @@
 #include <Geode/Geode.hpp>
+#include <algorithm>
+#include <cstring>
+#include <set>
 #include <unordered_map>
 #include <vector>
 #include "Geode/cocos/CCDirector.h"
