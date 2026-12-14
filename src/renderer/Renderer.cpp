@@ -1,7 +1,6 @@
 #include "Renderer.hpp"
 #include "Geode/cocos/CCDirector.h"
 #include "Geode/cocos/kazmath/include/kazmath/mat4.h"
-#include "Geode/cocos/platform/win32/CCGL.h"
 #include "Geode/cocos/robtop/keyboard_dispatcher/CCKeyboardDelegate.h"
 #include "Geode/cocos/sprite_nodes/CCSpriteBatchNode.h"
 #include "GroupManager.hpp"
@@ -22,6 +21,17 @@ using namespace geode::prelude;
 
 static Renderer* currentRenderer;
 
+static void queryBufferLimit64(GLenum pname, i64& outValue) {
+    outValue = 0;
+#if defined(GL_MAX_SHADER_STORAGE_BLOCK_SIZE) && defined(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+    GLint val = 0;
+    glGetIntegerv(pname, &val);
+    outValue = static_cast<i64>(val);
+#else
+    (void)pname;
+#endif
+}
+
 PackedHSV packHSV(const ccHSVValue& hsv) {
     PackedHSV ret;
 
@@ -41,7 +51,7 @@ class FinishNode : public CCNode {
 public:
     void draw() {
         if (currentRenderer)
-            currentRenderer->finish();        
+            currentRenderer->finish();
     }
 };
 
@@ -49,7 +59,7 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
     if (currentRenderer)
         return false;
     currentRenderer = this;
-    
+
     if (!isOpenGLAtLeastVersion(4, 3)) {
         Notification::create(
             "Your device doesn't support the required OpenGL 4.3\nPlease update your drivers",
@@ -64,7 +74,7 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
         loadNewerOpenGLFunctions();
 
     this->layer = layer;
-    
+
     auto size = CCDirector::get()->getWinSize();
 
     if (!Mod::get()->getSettingValue<bool>("enabled"))
@@ -76,15 +86,18 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
     log::info("OpenGL Version: {}", (const char*)glGetString(GL_VERSION));
 
     i64 value = 0;
-    glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &value);
+#ifdef GL_MAX_SHADER_STORAGE_BLOCK_SIZE
+    queryBufferLimit64(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, value);
     log::info("GL_MAX_SHADER_STORAGE_BLOCK_SIZE: {}", byteSizeToString(value));
-    glGetInteger64v(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &value);
+#endif
+#ifdef GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS
+    queryBufferLimit64(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, value);
     log::info("GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS: {}", value);
+#endif
 
     const char* fontTexture = GameManager::get()->getFontTexture(GameManager::get()->m_loadedFont);
 
     auto tcache = cocos2d::CCTextureCache::get();
-    // TODO: Add text sheet
     spriteSheets[(i32)SpriteSheet::GAME_1]   = tcache->addImage("GJ_GameSheet.png", false);
     spriteSheets[(i32)SpriteSheet::GAME_2]   = tcache->addImage("GJ_GameSheet02.png", false);
     spriteSheets[(i32)SpriteSheet::PARTICLE] = tcache->addImage("GJ_ParticleSheet.png", false);
@@ -168,7 +181,7 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
     log::info("Generating static rendering buffer....");
 
     renderedGameObjectCount = objects.size();
-    
+
     generateObjectInfoBuffer(objects);
 
     u32 groupCombCount = groupManager.getGroupCombinationCount();
@@ -255,7 +268,7 @@ void Renderer::generateBatchNodes() {
 
         if (id.spriteSheet == SpriteSheet::PARTICLE && isSuperLayer(id.zlayer))
             continue;
-        
+
         auto node = getSpriteBatchNodeWithLayerId(id);
 
         if (!node) continue;
@@ -281,13 +294,13 @@ void Renderer::terminate() {
 
 void Renderer::prepareShaderUniforms() {
     kmMat4 matrixP;
-	kmMat4 matrixMV;
-	kmMat4 matrixMVP;
-	
-	kmGLGetMatrix(KM_GL_PROJECTION, &matrixP);
-	kmGLGetMatrix(KM_GL_MODELVIEW, &matrixMV);
-	
-	kmMat4Multiply(&matrixMVP, &matrixP, &matrixMV);
+    kmMat4 matrixMV;
+    kmMat4 matrixMVP;
+
+    kmGLGetMatrix(KM_GL_PROJECTION, &matrixP);
+    kmGLGetMatrix(KM_GL_MODELVIEW, &matrixMV);
+
+    kmMat4Multiply(&matrixMVP, &matrixP, &matrixMV);
 
     (kmMat4&)gameState.u_mvp = matrixMVP;
     gameState.u_timer = gameTimer;
@@ -372,20 +385,20 @@ void Renderer::generateObjectInfoBuffer(std::vector<GameObject*>& objects) {
         if (object->getHasRotateAction() && !((EnhancedGameObject*)object)->m_disableRotation) {
             auto rotatingObject = (EnhancedGameObject*)object;
 
-            objectInfo->rotationSpeed = rotatingObject->m_rotationDelta; // 'rotationDelta' is incorrect naming
+            objectInfo->rotationSpeed = rotatingObject->m_rotationDelta;
         } else
             objectInfo->rotationSpeed = 0.0;
 
         objectInfo->flags = 0;
         if (object->m_usesAudioScale && !object->m_hasNoAudioScale) {
             objectInfo->flags |= OBJECT_FLAG_USES_AUDIO_SCALE;
-        
+
             if (object->m_customAudioScale) {
                 objectInfo->flags |= OBJECT_FLAG_CUSTOM_AUDIO_SCALE;
                 objectInfo->audioScaleMin = object->m_minAudioScale;
                 objectInfo->audioScaleMax = object->m_maxAudioScale;
             }
-            
+
             if (typeinfo_cast<RingObject*>(object))
                 objectInfo->flags |= OBJECT_FLAG_IS_ORB;
         }
@@ -430,7 +443,7 @@ void Renderer::generateObjectInfoBuffer(std::vector<GameObject*>& objects) {
     }
 
     objectInfoBuffer = Buffer::createStaticDraw("ObjectInfoBuffer", objectInfos.data(), objectInfos.size() * sizeof(ObjectInfo));
-};
+}
 
 void Renderer::draw() {
     PROFILER_SCOPE("Renderer::draw");
@@ -445,18 +458,18 @@ void Renderer::draw() {
         objectBatch.predraw();
     }
 
-    renderingTimer.start();
+    renderingTimer.begin();
 }
 
 void Renderer::finish() {
-    renderingTimer.stop();
+    renderingTimer.end();
 
     updateDebugText();
 }
 
 void Renderer::updateDebugText() {
     std::string text = "";
-    
+
     if (differenceModeEnabled && enabled)
         text += "Difference mode is enabled (F9 to disable)\n";
     else if (!enabled)
@@ -512,7 +525,7 @@ void Renderer::update(float dt) {
 
 CCSpriteBatchNode* Renderer::getSpriteBatchNodeWithLayerId(LayerKey id) {
     CCNode* node = layer->parentForZLayer((i32)id.zlayer, id.blending, (i32)id.spriteSheet, false);
-    
+
     if (!node || id.spriteSheet == SpriteSheet::SPECIAL || id.spriteSheet == SpriteSheet::_UNK)
         return nullptr;
 
@@ -547,7 +560,7 @@ Ref<Renderer> Renderer::create(PlayLayer* layer, CCArray* objects) {
             false
         );
     }
-    
+
     log::error("Failed to initialize renderer");
     delete ren;
     return nullptr;
@@ -573,9 +586,7 @@ void Renderer::setEnabled(bool enabled) {
         batch->setVisible(!enabled);
 
     if (useOptimizations()) {
-        // For checkpoints
         layer->m_game2LayerT1->setVisible(true);
-        // For end portal
         layer->m_gameBlendingLayerT1->setVisible(true);
         layer->m_gameLayerT1->setVisible(true);
     }
