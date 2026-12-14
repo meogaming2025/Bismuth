@@ -1,7 +1,9 @@
 #pragma once
+
 #include "../platform_gl.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -73,6 +75,28 @@ public:
         return Buffer(bufferName, byteSize, bufferTarget, GL_DYNAMIC_DRAW);
     }
 
+    static Buffer createStaticDraw(
+        const std::string& bufferName,
+        std::size_t byteSize,
+        GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER
+    ) {
+        return Buffer(bufferName, byteSize, bufferTarget, GL_STATIC_DRAW);
+    }
+
+    static Buffer createGPUExclusive(
+        const std::string& bufferName,
+        std::size_t byteSize,
+        GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER,
+        GLenum usage = GL_STATIC_DRAW
+    ) {
+        return Buffer(bufferName, byteSize, bufferTarget, usage);
+    }
+
+    template <typename... Args>
+    static std::unique_ptr<Buffer> makeUnique(Args&&... args) {
+        return std::make_unique<Buffer>(std::forward<Args>(args)...);
+    }
+
     void destroy() {
         if (id != 0) {
             glDeleteBuffers(1, &id);
@@ -140,6 +164,11 @@ public:
         upload(data.data(), data.size_bytes(), offset);
     }
 
+    template <typename T>
+    void write(const T& value, GLintptr offset = 0) const {
+        upload(&value, sizeof(T), offset);
+    }
+
     void* mapRange(GLintptr offset, GLsizeiptr length, GLbitfield access) const {
         if (id == 0 || length <= 0) return nullptr;
         glBindBuffer(target, id);
@@ -167,9 +196,11 @@ public:
         return map(GL_READ_WRITE);
     }
 
+    void* mapWriteInvalidate() const {
+        return map(GL_WRITE_ONLY);
+    }
+
     void flush(GLintptr /*offset*/ = 0, GLsizeiptr /*length*/ = 0) const {
-        // Nếu dùng persistent/mapped buffer thì có thể thêm glFlushMappedBufferRange;
-        // với upload/bufferSubData chuẩn trên GLES thì không cần thao tác thêm.
     }
 
     void unmap() const {
