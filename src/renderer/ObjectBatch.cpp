@@ -15,7 +15,7 @@ SpriteVertexTransforms ObjectBatch::getSpriteVertexTransform(
     SpriteSheet spriteSheet
 ) {
     CCRect crop = sprite->getTextureRect();
-    
+
     CCTexture2D* texture = renderer.getSpriteSheetTexture(spriteSheet);
     if (texture == nullptr) return {};
 
@@ -36,7 +36,7 @@ SpriteVertexTransforms ObjectBatch::getSpriteVertexTransform(
         texRightVector = { 0, crop.size.width };
         texUpVector    = { crop.size.height, 0 };
     }
-    
+
     if (sprite->isFlipX()) {
         posBottomLeft += posRightVector;
         posRightVector = -posRightVector;
@@ -89,7 +89,7 @@ void ObjectBatch::writeSpriteVertex(glm::vec2 pos) {
     vertex.positionOffset = transforms.positionRight * pos.x +
                             transforms.positionUp    * pos.y +
                             transforms.positionBottomLeft - currentSpriteObjectStartPosition;
-    
+
     vertex.texCoord = transforms.texCoordRight * pos.x +
                       transforms.texCoordUp    * pos.y +
                       transforms.texCoordBottomLeft;
@@ -97,21 +97,12 @@ void ObjectBatch::writeSpriteVertex(glm::vec2 pos) {
     vertex.spriteIndex = currentSpriteIndex;
 }
 
-/*
-void ObjectBatch::writeSpriteIndex(u32 index) {
-    indicies.push_back(currentSpriteVertexIndex + index);
-}
-*/
-
 void ObjectBatch::writeSpriteMeshFromConvexList(const ConvexList& list) {
     u32 vertexIndex = 0;
     list.triangulate([&](const glm::vec2& p1, const glm::vec2& p2, const glm::vec2& p3) {
         writeSpriteVertex(p1);
         writeSpriteVertex(p2);
         writeSpriteVertex(p3);
-        // writeSpriteIndex(vertexIndex + 0);
-        // writeSpriteIndex(vertexIndex + 1);
-        // writeSpriteIndex(vertexIndex + 2);
         vertexIndex += 3;
     });
 }
@@ -153,13 +144,6 @@ void ObjectBatch::addSprite(
             writeSpriteVertex({ 1, 1 });
             writeSpriteVertex({ 0, 1 });
             writeSpriteVertex({ 0, 0 });
-
-            // writeSpriteIndex(QUAD_BL);
-            // writeSpriteIndex(QUAD_TL);
-            // writeSpriteIndex(QUAD_TR);
-            // writeSpriteIndex(QUAD_BL);
-            // writeSpriteIndex(QUAD_TR);
-            // writeSpriteIndex(QUAD_BR);
         }
     }
 
@@ -224,7 +208,6 @@ void ObjectBatch::finishWriting() {
     assert(vertexBuffer == nullptr);
 
     vertexCount = verticies.size();
-    // indexCount  = indicies.size();
 
     vertexBuffer      = Buffer::createStaticDraw("VertexBuffer", verticies.data(), vertexCount * sizeof(ObjectVertex));
     inputSpriteBuffer = Buffer::createStaticDraw("InputSpriteBuffer", inputSprites.data(), inputSprites.size() * sizeof(InputSprite));
@@ -233,7 +216,6 @@ void ObjectBatch::finishWriting() {
     culledIndexBuffer = Buffer::createGPUExclusive("CulledTriIndexBuffer", vertexCount / 3 * sizeof(u32));
 
     verticies.clear();
-    // indicies.clear();
     inputSprites.clear();
 }
 
@@ -253,7 +235,7 @@ void ObjectBatch::draw(const LayerKey& layer) {
     if (!shader->isInUse()) {
         shader->use();
         rawSpriteBuffer->bind();
-        sortedBatch->drawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
+        sortedBatch->drawCommandBuffer->bind(GL_DRAW_INDIRECT_BUFFER);
         vertexBuffer->bindAsStorageBuffer(VERTEX_BUFFER_BINDING);
         culledIndexBuffer->bindAsStorageBuffer(CULLED_TRI_INDEX_BUFFER);
     }
@@ -275,11 +257,10 @@ void ObjectBatch::draw(const LayerKey& layer) {
 
 void ObjectBatch::predraw() {
     PROFILER_SCOPE("ObjectBatch::predraw");
-    cullingComputeShaderTimer.start();
+    cullingComputeShaderTimer.begin();
 
     const auto& blendStates = renderer.getColorChannelBlendStates();
 
-    // This uses a different thread to avoid a lag spike
     auto newSortedBatch = workGroupScheduler.fetchSortedBatchForBlendStates(blendStates);
     if (newSortedBatch)
         sortedBatch = newSortedBatch;
@@ -300,7 +281,7 @@ void ObjectBatch::predraw() {
 
     glDispatchCompute(sortedBatch->workGroupCount, 1, 1);
 
-    cullingComputeShaderTimer.stop();
+    cullingComputeShaderTimer.end();
 }
 
 void ObjectBatch::prepareCullingComputeShader() {
