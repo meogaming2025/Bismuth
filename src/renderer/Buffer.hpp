@@ -1,8 +1,8 @@
 #pragma once
-
 #include "../platform_gl.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -15,7 +15,12 @@ public:
 
     Buffer() = default;
 
-    Buffer(std::string bufferName, std::size_t byteSize, GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER, GLenum usage = GL_DYNAMIC_COPY)
+    Buffer(
+        std::string bufferName,
+        std::size_t byteSize,
+        GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER,
+        GLenum usage = GL_DYNAMIC_COPY
+    )
         : target(bufferTarget), size(byteSize), name(std::move(bufferName)) {
         glGenBuffers(1, &id);
         glBindBuffer(target, id);
@@ -51,8 +56,21 @@ public:
         return *this;
     }
 
-    static Buffer create(const std::string& bufferName, std::size_t byteSize, GLenum usage = GL_DYNAMIC_COPY, GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER) {
+    static Buffer create(
+        const std::string& bufferName,
+        std::size_t byteSize,
+        GLenum usage = GL_DYNAMIC_COPY,
+        GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER
+    ) {
         return Buffer(bufferName, byteSize, bufferTarget, usage);
+    }
+
+    static Buffer createDynamicDraw(
+        const std::string& bufferName,
+        std::size_t byteSize,
+        GLenum bufferTarget = GL_SHADER_STORAGE_BUFFER
+    ) {
+        return Buffer(bufferName, byteSize, bufferTarget, GL_DYNAMIC_DRAW);
     }
 
     void destroy() {
@@ -61,6 +79,10 @@ public:
             id = 0;
         }
         size = 0;
+    }
+
+    std::size_t getSize() const {
+        return size;
     }
 
     void bind() const {
@@ -106,6 +128,18 @@ public:
         glBindBuffer(target, 0);
     }
 
+    template <typename T>
+    void write(std::span<const T> data, GLintptr offset = 0) const {
+        if (data.empty()) return;
+        upload(data.data(), data.size_bytes(), offset);
+    }
+
+    template <typename T>
+    void write(std::span<T> data, GLintptr offset = 0) const {
+        if (data.empty()) return;
+        upload(data.data(), data.size_bytes(), offset);
+    }
+
     void* mapRange(GLintptr offset, GLsizeiptr length, GLbitfield access) const {
         if (id == 0 || length <= 0) return nullptr;
         glBindBuffer(target, id);
@@ -127,6 +161,15 @@ public:
 
     void* map() const {
         return map(GL_READ_WRITE);
+    }
+
+    void* mapReadWrite() const {
+        return map(GL_READ_WRITE);
+    }
+
+    void flush(GLintptr /*offset*/ = 0, GLsizeiptr /*length*/ = 0) const {
+        // Nếu dùng persistent/mapped buffer thì có thể thêm glFlushMappedBufferRange;
+        // với upload/bufferSubData chuẩn trên GLES thì không cần thao tác thêm.
     }
 
     void unmap() const {
