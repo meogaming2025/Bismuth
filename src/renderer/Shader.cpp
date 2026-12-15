@@ -1,5 +1,5 @@
 #include "Shader.hpp"
-#include "Geode/cocos/platform/win32/CCGL.h"
+#include "../platform_gl.hpp"
 #include "common.hpp"
 #include "glslang/MachineIndependent/Versions.h"
 
@@ -12,6 +12,14 @@
 #include <memory>
 
 using namespace geode;
+
+#ifndef GL_COMPUTE_SHADER
+#define GL_COMPUTE_SHADER 0x91B9
+#endif
+
+#ifndef GL_SHADER_STORAGE_BLOCK
+#define GL_SHADER_STORAGE_BLOCK 0x92E6
+#endif
 
 Shader::~Shader() {
     if (program)
@@ -251,113 +259,6 @@ static u32 createShaderProgram(const std::vector<u32>& shaders) {
     return program;
 }
 
-/*
-static u32 createPrecompiledShaderProgram(
-    std::map<EShLanguage, fs::path> paths,
-    std::string preCode
-) {
-    std::vector<UPtr<glslang::TShader>> shaders;
-    glslang::TProgram program;
-    std::map<EShLanguage, std::pair<std::string, std::string>> codesAndNames;
-
-    for (const auto& [stage, path] : paths) {
-        auto code = readResourceFile(path);
-        if (!code) {
-            log::error("failed to read shader file: {}", path);
-            return 0;
-        }
-
-        auto name = path.string();
-
-        auto res = preprocessShader(stage, preCode + code.value(), name);
-        if (!res)
-            return 0;
-
-        codesAndNames[stage] = {res.value(), name};
-    }
-
-    for (const auto& [stage, pair] : codesAndNames) {
-        const auto& name = pair.second;
-        const auto& resCode = pair.first;
-        
-        auto shader = std::make_unique<glslang::TShader>(stage);
-
-        const char* str   = resCode.c_str();
-        const char* sname = name.c_str();
-        int length = resCode.size();
-
-        shader->setStringsWithLengthsAndNames(&str, &length, &sname, 1);
-        shader->setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientOpenGL, 450);
-        shader->setEnvClient(glslang::EShClientOpenGL, glslang::EShTargetOpenGL_450);
-        shader->setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
-        shader->setOverrideVersion(450);
-        shader->setEntryPoint("main");
-        shader->setAutoMapLocations(true);
-        shader->setAutoMapBindings(true);
-
-        CustomIncluder includer;
-
-        auto dres = getDefaultResources();
-        if (!shader->parse(&dres, 450, ENoProfile, false, false, EShMsgDefault, includer)) {
-            log::error("failed to compile shader {}:\n{}", name, shader->getInfoLog());
-            return 0;
-        }
-
-        program.addShader(shader.get());
-        shaders.push_back(std::move(shader));
-    }
-
-    if (!program.link(EShMsgDefault)) {
-        log::error("failed to link program:\n{}", program.getInfoLog());
-        return 0;
-    }
-
-    std::vector<u32> glshaders;
-
-    for (const auto& shader : shaders) {
-        auto stage = shader->getStage();
-        std::vector<u32> spirv;
-        glslang::SpvOptions options{};
-        options.validate = true;
-        glslang::GlslangToSpv(*program.getIntermediate(stage), spirv, &options);
-
-        u32 glstage;
-        switch (stage) {
-        case EShLangVertex: glstage = GL_VERTEX_SHADER; break;
-        case EShLangFragment: glstage = GL_FRAGMENT_SHADER; break;
-        case EShLangCompute: glstage = GL_COMPUTE_SHADER; break;
-        default:
-            continue;
-        }
-
-        u32 glshader = glCreateShader(glstage);
-
-        glShaderBinary(1, &glshader, GL_SHADER_BINARY_FORMAT_SPIR_V, spirv.data(), spirv.size() * sizeof(u32));
-        glSpecializeShader(glshader, "main", 0, nullptr, nullptr);
-
-        if (!isShaderSuccessOrPrintError(glshader, glstage)) {
-            glDeleteShader(glshader);
-            continue;
-        }
-
-        glshaders.push_back(glshader);
-    }
-
-    if (glshaders.size() != shaders.size()) {
-        for (auto shader : glshaders)
-            glDeleteShader(shader);
-        return 0;
-    }
-
-    u32 glprogram = createShaderProgram(glshaders);
-
-    for (auto shader : glshaders)
-        glDeleteShader(shader);
-
-    return glprogram;
-}
-*/
-
 static inline std::string generatePreCode(std::map<std::string, std::string> macroVariables) {
     std::string preCode = "#define GLSL\n";
     for (auto [k, v] : macroVariables)
@@ -371,25 +272,6 @@ UPtr<Shader> Shader::create(
     std::map<std::string, std::string> macroVariables
 ) {
     auto preCode = generatePreCode(macroVariables);
-
-    /*
-    if (isNVidiaGPU() && isOpenGLAtLeastVersion(4, 6)) {
-        u32 program = createPrecompiledShaderProgram(
-            {
-                {EShLangVertex, vertexPath},
-                {EShLangFragment, fragmentPath}
-            },
-            preCode
-        );
-
-        if (program == 0)
-            return nullptr;
-
-        auto ret = std::make_unique<Shader>();
-        ret->program = program;
-        return ret;
-    }
-    */
 
     auto vertexSource   = preprocessShaderFile(vertexPath, preCode, EShLangVertex);
     auto fragmentSource = preprocessShaderFile(fragmentPath, preCode, EShLangFragment);
@@ -422,25 +304,6 @@ UPtr<Shader> Shader::create(
 UPtr<Shader> Shader::createCompute(const asp::fs::Path& path, std::map<std::string, std::string> macroVariables) {
     auto preCode = generatePreCode(macroVariables);
 
-    /*
-    if (isNVidiaGPU() && isOpenGLAtLeastVersion(4, 6)) {
-        u32 program = createPrecompiledShaderProgram(
-            {
-                {EShLangCompute, path}
-            },
-            preCode
-        );
-
-        if (program == 0)
-            return nullptr;
-
-        auto ret = std::make_unique<Shader>();
-        log::info("GroupStateBuffer {}", glGetUniformBlockIndex(program, "GroupStateBuffer"));
-        ret->program = program;
-        return ret;
-    }
-    */
-
     auto source = preprocessShaderFile(path, preCode, EShLangCompute);
     if (!source)
         return nullptr;
@@ -463,9 +326,9 @@ UPtr<Shader> Shader::createCompute(const asp::fs::Path& path, std::map<std::stri
 
 static void bindBufferToShader(u32 program, u32 index, u32 binding, bool ssbo) {
     if (ssbo)
-        glShaderStorageBlockBinding(program, index, binding);
+        bismuth::platform::shaderStorageBlockBindingCompat(program, index, binding);
     else
-        glUniformBlockBinding(program, index, binding);
+        bismuth::platform::uniformBlockBindingCompat(program, index, binding);
 }
 
 u32 Shader::getBufferBinding(const char* name, bool ssbo) {
@@ -479,9 +342,9 @@ u32 Shader::getBufferBinding(const char* name, bool ssbo) {
 
     u32 index;
     if (ssbo)
-        index = glGetProgramResourceIndex(program, GL_SHADER_STORAGE_BLOCK, name);
+        index = bismuth::platform::getProgramResourceIndexCompat(program, GL_SHADER_STORAGE_BLOCK, name);
     else
-        index = glGetUniformBlockIndex(program, name);
+        index = bismuth::platform::getUniformBlockIndexCompat(program, name);
 
     bindBufferToShader(program, index, binding, ssbo);
     
@@ -501,7 +364,7 @@ void Shader::setInt(u32 location, i32 value) {
 
 void Shader::setUInt(u32 location, u32 value) {
     use();
-    glUniform1ui(location, value);
+    bismuth::platform::uniform1uiCompat(location, value);
 }
 
 void Shader::setFloat(u32 location, float value) {
