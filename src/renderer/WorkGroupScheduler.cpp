@@ -4,33 +4,31 @@
 
 void SortedObjectBatch::bindBuffers() {
     if (!haveBuffersBeenCreated) {
-        spriteRemapBuffer = Buffer::createStaticDraw(
-            "SpriteRemapBuffer",
-            inputSpriteIndicies.data(),
-            inputSpriteIndicies.size() * sizeof(u32)
-        );
-
+        const std::size_t remapBytes = inputSpriteIndicies.size() * sizeof(u32);
+        spriteRemapBuffer = Buffer::makeUnique("SpriteRemapBuffer", remapBytes, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW);
         if (!spriteRemapBuffer)
             return;
+        if (remapBytes > 0) {
+            spriteRemapBuffer->upload(inputSpriteIndicies.data(), remapBytes);
+        }
 
-        workGroupBuffer = Buffer::createStaticDraw(
-            "WorkGroupBuffer",
-            workGroups.data(),
-            workGroups.size() * sizeof(WorkGroup)
-        );
-
+        const std::size_t workGroupBytes = workGroups.size() * sizeof(WorkGroup);
+        workGroupBuffer = Buffer::makeUnique("WorkGroupBuffer", workGroupBytes, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW);
         if (!workGroupBuffer)
             return;
+        if (workGroupBytes > 0) {
+            workGroupBuffer->upload(workGroups.data(), workGroupBytes);
+        }
 
-        drawCommandBuffer = Buffer::createGPUExclusive(
-            "DrawCommandBuffer",
-            workGroups.size() * sizeof(DrawCommand)
-        );
-
+        const std::size_t drawCmdBytes = workGroups.size() * sizeof(DrawCommand);
+        drawCommandBuffer = Buffer::makeUnique("DrawCommandBuffer", drawCmdBytes, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW);
         if (!drawCommandBuffer)
             return; // FIXME: Make sure that this shows an error and exits the level
 
-        drawCommandBuffer->write(drawCommands.data(), drawCommandBuffer->getSize());
+        if (!drawCommands.empty()) {
+            const std::size_t uploadBytes = std::min(drawCmdBytes, drawCommands.size() * sizeof(DrawCommand));
+            drawCommandBuffer->upload(drawCommands.data(), uploadBytes);
+        }
 
         preCulledSpritesBuffer->flushAllAndUnmap();
 
