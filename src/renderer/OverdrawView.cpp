@@ -4,8 +4,17 @@
 #include "Geode/modify/Modify.hpp"
 #include "HotKey.hpp"
 #include "Renderer.hpp"
+#include "../platform_gl.hpp"
 
 using namespace geode::prelude;
+
+#ifndef GL_RED
+#define GL_RED 0x1903
+#endif
+
+#ifndef GL_STENCIL_INDEX8
+#define GL_STENCIL_INDEX8 0x8D48
+#endif
 
 class PreDrawNode : public CCNode {
 public:
@@ -66,12 +75,21 @@ void OverdrawView::draw() {
     if (!enabled) return;
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
 
-    auto currentSize = CCDirector::get()->getOpenGLView()->getWindowedSize();
+    auto* glView = CCDirector::get()->getOpenGLView();
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
+    auto currentSize = glView ? glView->getFrameSize() : CCDirector::get()->getWinSizeInPixels();
+#else
+    auto currentSize = glView ? glView->getWindowedSize() : CCDirector::get()->getWinSizeInPixels();
+#endif
     stencilBuffer.resize((usize)currentSize.width * (usize)currentSize.height);
 
     storeVAO();
 
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
+    glReadPixels(0, 0, currentSize.width, currentSize.height, GL_STENCIL_INDEX8, GL_UNSIGNED_BYTE, stencilBuffer.data());
+#else
     glReadPixels(0, 0, currentSize.width, currentSize.height, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, stencilBuffer.data());
+#endif
     glDisable(GL_STENCIL_TEST);
 
     u32 totalPixelsDrawn = 0;
