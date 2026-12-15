@@ -122,7 +122,7 @@ void GroupManager::initWithObjects(cocos2d::CCArray* objects) {
     log::info("Number of unique group transformations: {}", transformCombinationCount);
     alphaValuesPerGroupId.resize(maxGroupId + 1);
     alphaValuesPerAlphaIndex.resize(alphaIndiciesCount);
-    groupStateBuffer = Buffer::createDynamicDraw("GroupStateBuffer", getGroupStateBufferSize());
+    groupStateBuffer = Buffer::makeUnique("GroupStateBuffer", getGroupStateBufferSize(), GL_SHADER_STORAGE_BUFFER, GL_DYNAMIC_DRAW);
     groupStates = static_cast<GroupCombinationState*>(groupStateBuffer->mapReadWrite());
     isGroupToggledOn.resize(maxGroupId + 1, true);
     fetchVanilaRotateGroups();
@@ -354,5 +354,5 @@ void GroupManager::pulseEntryBufferEnsureSize(usize size) {
     pulseEntryBuffer.reset();
     usize newSize = (size / PULSE_ENTRY_BUFFER_SIZE_STEP + 1) * PULSE_ENTRY_BUFFER_SIZE_STEP;
     log::info("Resized PulseEntryBuffer to {}", byteSizeToString(newSize));
-    pulseEntryBuffer = Buffer::createDynamicDraw("PulseEntryBuffer", newSize);
+    pulseEntryBuffer = Buffer::makeUnique("PulseEntryBuffer", newSize, GL_SHADER_STORAGE_BUFFER, GL_DYNAMIC_DRAW);
 }
