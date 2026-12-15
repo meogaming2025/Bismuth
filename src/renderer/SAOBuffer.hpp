@@ -58,7 +58,7 @@ public:
 
     Entry_ at(std::size_t index) {
         assert(mappedBuffer[0] != nullptr);
-        Entry_ entry;
+        Entry_ entry{};
         fillEntryRecursive<Vars_...>(entry, 0, index);
         return entry;
     }
@@ -116,7 +116,7 @@ private:
     bool createBuffersRecursive(std::size_t index, bool shouldMap) {
         std::size_t byteSize = sizeof(Var_) * entryCount;
         std::string bufName = std::string(Entry_::__name) + "_" + Entry_::__varNames[index];
-        buffers[index] = std::make_unique<Buffer>(bufName, byteSize, GL_SHADER_STORAGE_BUFFER, usage);
+        buffers[index] = Buffer::makeUnique(bufName, byteSize, GL_SHADER_STORAGE_BUFFER, usage);
         if (!buffers[index]) {
             return false;
         }
