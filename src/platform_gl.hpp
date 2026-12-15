@@ -194,4 +194,54 @@ inline void objectLabelCompat(GLenum identifier, GLuint name, GLsizei length, co
 #endif
 }
 
+inline void shaderStorageBlockBindingCompat(GLuint program, GLuint storageBlockIndex, GLuint storageBlockBinding) {
+#ifdef _WIN32
+    glShaderStorageBlockBinding(program, storageBlockIndex, storageBlockBinding);
+#else
+    using PFN_glShaderStorageBlockBinding = void (*)(GLuint, GLuint, GLuint);
+    static auto fn = reinterpret_cast<PFN_glShaderStorageBlockBinding>(getProcAddress(nullptr, "glShaderStorageBlockBinding"));
+    if (fn) fn(program, storageBlockIndex, storageBlockBinding);
+#endif
+}
+
+inline void uniformBlockBindingCompat(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding) {
+#ifdef _WIN32
+    glUniformBlockBinding(program, uniformBlockIndex, uniformBlockBinding);
+#else
+    using PFN_glUniformBlockBinding = void (*)(GLuint, GLuint, GLuint);
+    static auto fn = reinterpret_cast<PFN_glUniformBlockBinding>(getProcAddress(nullptr, "glUniformBlockBinding"));
+    if (fn) fn(program, uniformBlockIndex, uniformBlockBinding);
+#endif
+}
+
+inline GLuint getProgramResourceIndexCompat(GLuint program, GLenum programInterface, const char* name) {
+#ifdef _WIN32
+    return glGetProgramResourceIndex(program, programInterface, name);
+#else
+    using PFN_glGetProgramResourceIndex = GLuint (*)(GLuint, GLenum, const char*);
+    static auto fn = reinterpret_cast<PFN_glGetProgramResourceIndex>(getProcAddress(nullptr, "glGetProgramResourceIndex"));
+    return fn ? fn(program, programInterface, name) : 0;
+#endif
+}
+
+inline GLuint getUniformBlockIndexCompat(GLuint program, const char* uniformBlockName) {
+#ifdef _WIN32
+    return glGetUniformBlockIndex(program, uniformBlockName);
+#else
+    using PFN_glGetUniformBlockIndex = GLuint (*)(GLuint, const char*);
+    static auto fn = reinterpret_cast<PFN_glGetUniformBlockIndex>(getProcAddress(nullptr, "glGetUniformBlockIndex"));
+    return fn ? fn(program, uniformBlockName) : 0;
+#endif
+}
+
+inline void uniform1uiCompat(GLint location, GLuint v0) {
+#ifdef _WIN32
+    glUniform1ui(location, v0);
+#else
+    using PFN_glUniform1ui = void (*)(GLint, GLuint);
+    static auto fn = reinterpret_cast<PFN_glUniform1ui>(getProcAddress(nullptr, "glUniform1ui"));
+    if (fn) fn(location, v0);
+#endif
+}
+
 } // namespace bismuth::platform
