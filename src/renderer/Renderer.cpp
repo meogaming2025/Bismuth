@@ -215,12 +215,12 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
 
     log::info("Compiled objectCulling shader");
 
-    colorChannelBufferObject = Buffer::createDynamicDraw("ColorChannelBuffer", sizeof(ColorChannelBuffer));
+    colorChannelBufferObject = Buffer::makeUnique("ColorChannelBuffer", sizeof(ColorChannelBuffer), GL_SHADER_STORAGE_BUFFER, GL_DYNAMIC_DRAW);
     if (!colorChannelBufferObject)
         return false;
-    colorChannelBuffer = (ColorChannelBuffer*)colorChannelBufferObject->mapWriteOnly();
+    colorChannelBuffer = (ColorChannelBuffer*)colorChannelBufferObject->mapWriteInvalidate();
 
-    gameStateBuffer = Buffer::createDynamicDraw("GameStateBuffer", sizeof(GameStateBuffer));
+    gameStateBuffer = Buffer::makeUnique("GameStateBuffer", sizeof(GameStateBuffer), GL_UNIFORM_BUFFER, GL_DYNAMIC_DRAW);
     if (!gameStateBuffer)
         return false;
 
@@ -347,7 +347,7 @@ void Renderer::prepareShaderUniforms() {
     else
         gameState.u_audioScale = audioScale;
 
-    gameStateBuffer->write(&gameState, sizeof(gameState));
+    gameStateBuffer->write(gameState);
 }
 
 void Renderer::prepareColorChannelBuffer() {
@@ -442,7 +442,11 @@ void Renderer::generateObjectInfoBuffer(std::vector<GameObject*>& objects) {
         index++;
     }
 
-    objectInfoBuffer = Buffer::createStaticDraw("ObjectInfoBuffer", objectInfos.data(), objectInfos.size() * sizeof(ObjectInfo));
+    const std::size_t byteSize = objectInfos.size() * sizeof(ObjectInfo);
+    objectInfoBuffer = Buffer::makeUnique("ObjectInfoBuffer", byteSize, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW);
+    if (objectInfoBuffer && byteSize > 0) {
+        objectInfoBuffer->upload(objectInfos.data(), byteSize);
+    }
 }
 
 void Renderer::draw() {
