@@ -209,11 +209,21 @@ void ObjectBatch::finishWriting() {
 
     vertexCount = verticies.size();
 
-    vertexBuffer      = Buffer::createStaticDraw("VertexBuffer", verticies.data(), vertexCount * sizeof(ObjectVertex));
-    inputSpriteBuffer = Buffer::createStaticDraw("InputSpriteBuffer", inputSprites.data(), inputSprites.size() * sizeof(InputSprite));
+    const std::size_t vertexBytes = vertexCount * sizeof(ObjectVertex);
+    const std::size_t spriteBytes = inputSprites.size() * sizeof(InputSprite);
+
+    vertexBuffer = Buffer::makeUnique("VertexBuffer", vertexBytes);
+    if (vertexBuffer && vertexBytes > 0) {
+        vertexBuffer->upload(verticies.data(), vertexBytes);
+    }
+
+    inputSpriteBuffer = Buffer::makeUnique("InputSpriteBuffer", spriteBytes);
+    if (inputSpriteBuffer && spriteBytes > 0) {
+        inputSpriteBuffer->upload(inputSprites.data(), spriteBytes);
+    }
 
     rawSpriteBuffer   = RawSprite::Buffer::create(getSpriteCount(), GL_DYNAMIC_DRAW, false);
-    culledIndexBuffer = Buffer::createGPUExclusive("CulledTriIndexBuffer", vertexCount / 3 * sizeof(u32));
+    culledIndexBuffer = Buffer::makeUnique("CulledTriIndexBuffer", vertexCount / 3 * sizeof(u32));
 
     verticies.clear();
     inputSprites.clear();
@@ -288,3 +298,6 @@ void ObjectBatch::prepareCullingComputeShader() {
     inputSpriteBuffer->bindAsStorageBuffer(INPUT_SPRITE_BUFFER_BINDING);
     rawSpriteBuffer->bind();
 }
+```[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span)
+
+Nếu bạn cần cả file đầy đủ của `src/renderer/GroupManager.cpp` (chỗ dòng 125 và 357), cứ gửi file lên mình xuất bản đầy đủ cho nhé!
